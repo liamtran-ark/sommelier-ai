@@ -418,6 +418,45 @@ function getCachedContentName(ai: GoogleGenAI, withTools: boolean): string | nul
   return cachedContentName && now < cacheExpiresAt ? cachedContentName : null;
 }
 
+// Friendly, user-facing messages — never leak raw SDK/JSON errors to the chat.
+const OVERLOAD_MESSAGE = "Hệ thống đang hơi quá tải, Quý khách vui lòng thử lại sau giây lát ạ.";
+const GENERIC_ERROR_MESSAGE = "Dạ đã có chút trục trặc, Quý khách vui lòng thử lại giúp em ạ.";
+
+/** Transient Gemini errors worth retrying / showing the "overloaded" message for. */
+function isRetryableGeminiError(err: unknown): boolean {
+  const e = err as { status?: number; code?: number; message?: string } | null;
+  const status = e?.status ?? e?.code;
+  const msg = String(e?.message ?? "");
+  return (
+    status === 503 ||
+    status === 429 ||
+    /UNAVAILABLE|overloaded|high demand|rate.?limit|try again later/i.test(msg)
+  );
+}
+
+function friendlyErrorMessage(err: unknown): string {
+  return isRetryableGeminiError(err) ? OVERLOAD_MESSAGE : GENERIC_ERROR_MESSAGE;
+}
+
+/**
+ * Retry the model call on transient errors (503 overload / 429). The call is awaited
+ * before any tokens stream, so retrying here is safe — nothing has been sent yet.
+ * Short backoff keeps the user from waiting long; after `retries` we give up.
+ */
+async function generateWithRetry<T>(make: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await make();
+    } catch (err) {
+      lastErr = err;
+      if (attempt === retries || !isRetryableGeminiError(err)) throw err;
+      await new Promise((r) => setTimeout(r, 400 + attempt * 600));
+    }
+  }
+  throw lastErr;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { message, query, inputs, user, conversationId, history, source, deviceId } = await req.json();
@@ -501,7 +540,7 @@ export async function POST(req: NextRequest) {
     // must NOT be re-specified inline. On a cache miss we send them inline (this turn).
     const cacheName = getCachedContentName(ai, functionCallElicitationEnabled);
 
-    const result = await ai.models.generateContentStream({
+    const result = await generateWithRetry(() => ai.models.generateContentStream({
       model: GEMINI_MODEL,
       contents,
       config: {
@@ -514,7 +553,7 @@ export async function POST(req: NextRequest) {
               ...(functionCallElicitationEnabled ? { tools: [ELICITATION_TOOL] } : {}),
             }),
       },
-    });
+    }));
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -584,8 +623,7 @@ export async function POST(req: NextRequest) {
           }
         } catch (e: any) {
           console.error("Gemini stream error:", e);
-          const errorMsg = e.message || "Đã có lỗi xảy ra trong quá trình xử lý.";
-          safeEnqueue(`data: ${JSON.stringify({ event: "error", message: "[Lỗi hệ thống]: " + errorMsg })}\n\n`);
+          safeEnqueue(`data: ${JSON.stringify({ event: "error", message: friendlyErrorMessage(e) })}\n\n`);
         } finally {
           req.signal.removeEventListener("abort", onAbort);
           // Persist assistant output + any embedded <product_card> JSON blocks.
@@ -638,7 +676,9 @@ export async function POST(req: NextRequest) {
     return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
   } catch (error: any) {
     console.error("API Route Error:", error);
-    const errorMessage = error.message || "Internal Server Error";
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+    return NextResponse.json(
+      { error: friendlyErrorMessage(error) },
+      { status: isRetryableGeminiError(error) ? 503 : 500 },
+    );
   }
 }

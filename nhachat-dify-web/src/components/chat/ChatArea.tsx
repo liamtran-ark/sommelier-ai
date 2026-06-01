@@ -370,10 +370,17 @@ export default function ChatArea({
       }
     } catch (error: any) {
       if (error.name !== "AbortError") {
+        // The server returns a friendly Vietnamese sentence in error cases. Fall back
+        // to a generic one for raw JSON or low-level network errors so the chat never
+        // shows technical noise (e.g. a 503 overload JSON blob).
+        const raw = typeof error?.message === "string" ? error.message : "";
+        const friendly = raw && !/[{}]/.test(raw) && !/fetch|network|load failed|json/i.test(raw)
+          ? raw
+          : "Dạ đã có chút trục trặc, Quý khách vui lòng thử lại giúp em ạ.";
         onUpdateSession(activeSessionId, {
           messages: activeMessages.map((msg): Message =>
             msg.id === assistantMsgId
-              ? { ...msg, role: "assistant", content: `Xin lỗi, đã có lỗi xảy ra: ${error.message}` } as TextMessage
+              ? { ...msg, role: "assistant", content: friendly } as TextMessage
               : msg
           )
         });

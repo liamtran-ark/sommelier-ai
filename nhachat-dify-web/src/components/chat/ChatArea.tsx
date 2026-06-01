@@ -37,6 +37,7 @@ interface ChatAreaProps {
   setUserProfile: (profile: any) => void;
   onCreateSession: (firstMsg: string, messages: Message[], conversationId: string) => string;
   onUpdateSession: (sessionId: string, updates: Partial<ChatSession>) => void;
+  deviceId: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,15 @@ function isElicitation(msg: Message): msg is ElicitationMessage {
 
 function isText(msg: Message): msg is TextMessage {
   return msg.role === "user" || msg.role === "assistant";
+}
+
+/**
+ * Strip a leaked elicitation function-call (`call:ask_elicitation_question{…}`) to
+ * end-of-text. Applied both while streaming AND at render time, so assistant
+ * messages persisted in localStorage *before* the fix get cleaned on reload too.
+ */
+function stripElicitationCallText(text: string): string {
+  return text.replace(/\n*\s*(call:)?\s*ask_elicitation_question\s*[{(][\s\S]*$/, "");
 }
 
 /** Validate an unknown object as ElicitationQuestion — mirrors the backend validator. */
@@ -90,7 +100,8 @@ export default function ChatArea({
   userProfile,
   setUserProfile,
   onCreateSession,
-  onUpdateSession
+  onUpdateSession,
+  deviceId
 }: ChatAreaProps) {
   const [showProfileWizard, setShowProfileWizard] = useState(false);
   const [showPairingWizard, setShowPairingWizard] = useState(false);
@@ -169,6 +180,12 @@ export default function ChatArea({
     // Hide unclosed <product_card> tail during streaming
     cleanContent = cleanContent.replace(/<product_card>[\s\S]*$/, "");
 
+    // Safety net: if the model ever emits an elicitation function call as plain text
+    // (e.g. it "calls" ask_elicitation_question while the tool isn't bound), strip it
+    // to end-of-text so raw JSON never renders in the bubble. Real function calls
+    // arrive as SSE "elicitation_question" events and never hit this path.
+    cleanContent = stripElicitationCallText(cleanContent);
+
     const questionsRegex = /<suggested_questions>([\s\S]*?)<\/suggested_questions>/g;
     cleanContent = cleanContent.replace(questionsRegex, "");
 
@@ -216,6 +233,34 @@ export default function ChatArea({
 
     setIsLoading(true);
 
+    // Streaming render throttle: coalesce per-token updates into one commit per
+    // animation frame. Without this, every token re-ran the regex parse + a full
+    // ReactMarkdown re-render (O(n²) over the response length) — the main cause of
+    // mid-stream jank on low-end mobile.
+    let assistantContent = "";
+    let latestConversationId = conversationId;
+    let rafId: number | null = null;
+
+    const flushAssistant = () => {
+      rafId = null;
+      const { cleanContent, productCards } = parseAssistantResponse(assistantContent);
+      activeMessages = activeMessages.map((msg): Message =>
+        msg.id === assistantMsgId ? {
+          ...msg,
+          role: "assistant",
+          content: cleanContent,
+          productCards: productCards.length > 0 ? productCards : undefined,
+        } as TextMessage : msg
+      );
+      onUpdateSession(activeSessionId, {
+        messages: activeMessages,
+        conversationId: latestConversationId || conversationId,
+      });
+    };
+    const scheduleFlush = () => {
+      if (rafId === null) rafId = requestAnimationFrame(flushAssistant);
+    };
+
     try {
       abortControllerRef.current = new AbortController();
 
@@ -233,6 +278,7 @@ export default function ChatArea({
           source,
           history: historyForBackend,
           conversationId: conversationId,
+          deviceId,
           user: "webapp-user",
           inputs: userProfile ? {
             user_intensity: userProfile.intensity,
@@ -249,7 +295,6 @@ export default function ChatArea({
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
-      let assistantContent = "";
       let buffer = "";
 
       if (reader) {
@@ -270,21 +315,8 @@ export default function ChatArea({
 
                 if (data.event === "message") {
                   assistantContent += data.answer;
-                  const { cleanContent, productCards } = parseAssistantResponse(assistantContent);
-
-                  activeMessages = activeMessages.map((msg): Message =>
-                    msg.id === assistantMsgId ? {
-                      ...msg,
-                      role: "assistant",
-                      content: cleanContent,
-                      productCards: productCards.length > 0 ? productCards : undefined
-                    } as TextMessage : msg
-                  );
-
-                  onUpdateSession(activeSessionId, {
-                    messages: activeMessages,
-                    conversationId: data.conversation_id || conversationId
-                  });
+                  latestConversationId = data.conversation_id || latestConversationId;
+                  scheduleFlush();
 
                 } else if (data.event === "elicitation_question") {
                   // Validate payload — warn and ignore if malformed
@@ -293,6 +325,10 @@ export default function ChatArea({
                     console.warn("[elicitation] Received malformed elicitation_question event:", data.payload);
                     continue;
                   }
+
+                  // A throttled flush may be queued — cancel it; we commit prose
+                  // synchronously here before appending the card.
+                  if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
 
                   // Commit current assistant prose (if any) before appending the card
                   const { cleanContent, productCards } = parseAssistantResponse(assistantContent);
@@ -326,6 +362,11 @@ export default function ChatArea({
             }
           }
         }
+
+        // Final synchronous flush — rAF is paused while the tab is backgrounded,
+        // so commit any tokens still pending in the last frame window.
+        if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+        flushAssistant();
       }
     } catch (error: any) {
       if (error.name !== "AbortError") {
@@ -338,6 +379,7 @@ export default function ChatArea({
         });
       }
     } finally {
+      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
       setIsLoading(false);
       abortControllerRef.current = null;
     }
@@ -486,6 +528,11 @@ export default function ChatArea({
                 // Elicitation messages are rendered in the bottom input area — skip here
                 if (isElicitation(msg)) return null;
 
+                // Skip a leftover empty assistant bubble — e.g. the model returned only a
+                // function call with no prose. Without this it shows perpetual "typing" dots.
+                // (While streaming, isLoading is true so the placeholder still shows its dots.)
+                if (msg.role === "assistant" && !msg.content && !(msg.productCards && msg.productCards.length) && !isLoading) return null;
+
                 // ── Regular user / assistant message ──────────────────────────
                 return (
                   <div
@@ -519,7 +566,7 @@ export default function ChatArea({
                                   a: ({node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" className="underline decoration-2 underline-offset-4 hover:decoration-brand-red transition-all" />,
                                 }}
                               >
-                                {msg.content}
+                                {stripElicitationCallText(msg.content)}
                               </ReactMarkdown>
                             </div>
                           )

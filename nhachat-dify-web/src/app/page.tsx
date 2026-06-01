@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Sidebar from "@/components/Sidebar";
 import ChatArea from "@/components/chat/ChatArea";
 import { Message } from "@/types/chat";
+import { getDeviceId } from "@/lib/device-id";
 
 export interface ChatSession {
   id: string;
@@ -19,9 +20,12 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [deviceId, setDeviceId] = useState<string>("");
 
   // Load profile and sessions from localStorage
   useEffect(() => {
+    setDeviceId(getDeviceId());
+
     const savedProfile = localStorage.getItem("nhat-chat-user-profile");
     if (savedProfile) {
       setUserProfile(JSON.parse(savedProfile));
@@ -102,7 +106,7 @@ export default function Home() {
 
       {/* Main Chat Area */}
       <div className="flex-1 h-full flex flex-col relative overflow-hidden">
-        <ChatArea 
+        <ChatArea
           currentSession={currentSession}
           isLoading={isLoading}
           setIsLoading={setIsLoading}
@@ -110,6 +114,7 @@ export default function Home() {
           setUserProfile={setUserProfile}
           onCreateSession={handleCreateSession}
           onUpdateSession={handleUpdateSession}
+          deviceId={deviceId}
         />
         
         {/* Custom Confirmation Modal overlaying main area */}

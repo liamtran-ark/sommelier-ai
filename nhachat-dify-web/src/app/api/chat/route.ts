@@ -12,49 +12,56 @@
  *   New Neon sources: elicitation_option, elicitation_freeform, elicitation_skip.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
-import type { FunctionDeclarationsTool } from "@google/generative-ai";
+import { GoogleGenAI, Type } from "@google/genai";
+import type { Tool } from "@google/genai";
 import { logQuestion } from "@/lib/log-question";
+import { logMessage } from "@/lib/log-message";
 import type { ElicitationQuestion } from "@/types/chat";
+
+// Cap the function so a long BƯỚC 3 recommendation can't be killed mid-stream
+// (which would surface to the user as a truncated/failed answer → bounce).
+export const maxDuration = 60;
+
+// Single source of truth for the model. gemini-2.5-flash is the known-good model
+// currently in production. thinkingBudget:0 (set below) is the key latency win.
+const GEMINI_MODEL = "gemini-2.5-flash";
 
 /**
  * Gemini function-call tool for structured elicitation.
- * Wired into the route handler in Chunk B (ENABLE_FUNCTION_CALL_ELICITATION).
- * Kept here so Chunk B only needs to reference this constant.
+ * Wired into the route handler when ENABLE_FUNCTION_CALL_ELICITATION=true.
  */
-export const ELICITATION_TOOL: FunctionDeclarationsTool = {
+export const ELICITATION_TOOL: Tool = {
   functionDeclarations: [
     {
       name: "ask_elicitation_question",
       description:
         "Render a tappable question card in the UI to gather one piece of missing context (occasion, pairing, budget, or taste preference) needed before making a confident wine recommendation. Call this at most 3 times per session. Never call on turn 1.",
       parameters: {
-        type: SchemaType.OBJECT,
+        type: Type.OBJECT,
         properties: {
           question: {
-            type: SchemaType.STRING,
+            type: Type.STRING,
             description:
               "The question shown to the user. 1 sentence. Must match the user's dominant language.",
           },
           question_type: {
-            type: SchemaType.STRING,
-            format: "enum",
+            type: Type.STRING,
             enum: ["occasion", "pairing", "budget", "taste", "other"],
             description:
               "Semantic category of the question. Used to enforce signal-priority order: pairing/occasion first, then budget, then taste.",
-          } as any, // SDK EnumStringSchema requires format:"enum" — cast to satisfy older typings
+          },
           options: {
-            type: SchemaType.ARRAY,
+            type: Type.ARRAY,
             description: "2–5 mutually exclusive answer options.",
             items: {
-              type: SchemaType.OBJECT,
+              type: Type.OBJECT,
               properties: {
                 label: {
-                  type: SchemaType.STRING,
+                  type: Type.STRING,
                   description: "Text shown to the user on the tap target.",
                 },
                 value: {
-                  type: SchemaType.STRING,
+                  type: Type.STRING,
                   description:
                     "Value fed back into the conversation when the user taps.",
                 },
@@ -63,12 +70,12 @@ export const ELICITATION_TOOL: FunctionDeclarationsTool = {
             },
           },
           allow_freeform: {
-            type: SchemaType.BOOLEAN,
+            type: Type.BOOLEAN,
             description:
               'When true, the card shows a "Lựa chọn khác" free-text input row. Default: true.',
           },
           skippable: {
-            type: SchemaType.BOOLEAN,
+            type: Type.BOOLEAN,
             description:
               "When true, the card shows a skip button. Default: true.",
           },
@@ -319,6 +326,22 @@ QUY TẮC PHỤ:
 - Ưu tiên "Safe choice" và "Interesting choice".
 `;
 
+// The "BƯỚC 2 MỞ RỘNG" block instructs the model to call ask_elicitation_question.
+// That instruction is only valid when the tool is actually registered (flag on).
+// With the flag off the tool isn't bound, so the model would occasionally emit the
+// "call" as plain text and leak raw JSON into the reply. We slice the block out at
+// runtime when the flag is off so the model falls back to asking in prose (V2.6).
+const ELICITATION_BLOCK_START = "BƯỚC 2 MỞ RỘNG: ELICITATION BẰNG FUNCTION CALL";
+const ELICITATION_BLOCK_END = "BƯỚC 2: PHÂN TÍCH VÀ ĐỊNH HƯỚNG (Analysis).";
+
+function buildSystemInstruction(withElicitation: boolean): string {
+  if (withElicitation) return SOMMELIER_SYSTEM_PROMPT;
+  const start = SOMMELIER_SYSTEM_PROMPT.indexOf(ELICITATION_BLOCK_START);
+  const end = SOMMELIER_SYSTEM_PROMPT.indexOf(ELICITATION_BLOCK_END);
+  if (start === -1 || end === -1 || end <= start) return SOMMELIER_SYSTEM_PROMPT;
+  return SOMMELIER_SYSTEM_PROMPT.slice(0, start) + SOMMELIER_SYSTEM_PROMPT.slice(end);
+}
+
 const VALID_QUESTION_TYPES = ["occasion", "pairing", "budget", "taste", "other"] as const;
 
 /**
@@ -352,14 +375,66 @@ function validateElicitationPayload(args: object): ElicitationQuestion | null {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Context cache (non-blocking).
+// The ~6.5K-token system prompt + catalog is byte-identical on every request, so
+// we cache it explicitly to skip re-processing it on repeat calls. CRITICAL: cache
+// creation is NEVER on the request critical path — on a miss we return null (the
+// caller uses the inline systemInstruction for that turn) and kick off creation in
+// the background. No user ever waits on cache creation, so this can't worsen the
+// cold-start latency we're trying to fix. Module scope survives warm invocations.
+// ---------------------------------------------------------------------------
+let cachedContentName: string | null = null;
+let cacheExpiresAt = 0;
+let cacheCreating = false;
+
+function getCachedContentName(ai: GoogleGenAI, withTools: boolean): string | null {
+  const now = Date.now();
+  if (cachedContentName && now < cacheExpiresAt) return cachedContentName;
+  if (!cacheCreating) {
+    cacheCreating = true;
+    ai.caches
+      .create({
+        model: GEMINI_MODEL,
+        config: {
+          systemInstruction: buildSystemInstruction(withTools),
+          ...(withTools ? { tools: [ELICITATION_TOOL] } : {}),
+          ttl: "3600s",
+        },
+      })
+      .then((cache) => {
+        cachedContentName = cache.name ?? null;
+        // Refresh a few minutes before the 1h TTL to avoid a mid-request expiry.
+        cacheExpiresAt = Date.now() + 55 * 60 * 1000;
+      })
+      .catch((err) => {
+        console.error("[cache] create failed — using inline systemInstruction:", err);
+      })
+      .finally(() => {
+        cacheCreating = false;
+      });
+  }
+  // Miss (or still warming up): caller falls back to inline systemInstruction.
+  return cachedContentName && now < cacheExpiresAt ? cachedContentName : null;
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { message, query, inputs, user, conversationId, history, source } = await req.json();
+    const { message, query, inputs, user, conversationId, history, source, deviceId } = await req.json();
     const chatMessage = message || query;
 
     if (!chatMessage) {
       return NextResponse.json({ error: "Message is required" }, { status: 400 });
     }
+
+    const userAgent = req.headers.get("user-agent") || "";
+    const referrer = req.headers.get("referer") || "";
+    // Early turns may arrive before Gemini assigns a conversation id. Fall back to a
+    // per-device bucket so `messages` rows still group usefully in the admin list.
+    const effectiveConversationId: string =
+      (conversationId && String(conversationId)) ||
+      (deviceId ? `pending:${deviceId}` : "pending:unknown");
+    const effectiveDeviceId: string | null = deviceId || null;
 
     logQuestion({
       session_id: conversationId || null,
@@ -370,8 +445,22 @@ export async function POST(req: NextRequest) {
       occasion: inputs?.user_occasion || "",
       intensity: inputs?.user_intensity || "",
       sweetness: inputs?.user_sweetness || "",
-      user_agent: req.headers.get("user-agent") || "",
-      referrer: req.headers.get("referer") || "",
+      user_agent: userAgent,
+      referrer,
+    });
+
+    logMessage({
+      conversationId: effectiveConversationId,
+      deviceId: effectiveDeviceId,
+      role: "user",
+      content: chatMessage,
+      metadata: {
+        source: source || "direct",
+        user_agent: userAgent,
+        referrer,
+        has_profile: !!(inputs && Object.keys(inputs).length),
+        profile: inputs || null,
+      },
     });
 
     // TODO: rename env vars — legacy Dify naming, now holds Gemini key
@@ -386,19 +475,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Hệ thống đang bảo trì. Vui lòng thử lại sau." }, { status: 500 });
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
+    const ai = new GoogleGenAI({ apiKey });
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-3-flash-preview",
-      systemInstruction: SOMMELIER_SYSTEM_PROMPT,
-      ...(functionCallElicitationEnabled ? { tools: [ELICITATION_TOOL] } : {}),
-      generationConfig: {
-        thinkingConfig: { thinkingBudget: 0 },
-        maxOutputTokens: 4096,
-      } as any,
-    });
-
-    const formattedHistory: any[] = [];
+    const formattedHistory: { role: string; parts: { text: string }[] }[] = [];
     let lastRole = null;
     const historyToProcess = (history || []).slice(-10);
     for (const msg of historyToProcess) {
@@ -413,50 +492,145 @@ export async function POST(req: NextRequest) {
         }
     }
 
-    const chat = model.startChat({ history: formattedHistory });
-    const result = await chat.sendMessageStream(chatMessage);
+    const contents = [
+      ...formattedHistory,
+      { role: "user", parts: [{ text: chatMessage }] },
+    ];
+
+    // When the cache is warm, systemInstruction + tools come from cachedContent and
+    // must NOT be re-specified inline. On a cache miss we send them inline (this turn).
+    const cacheName = getCachedContentName(ai, functionCallElicitationEnabled);
+
+    const result = await ai.models.generateContentStream({
+      model: GEMINI_MODEL,
+      contents,
+      config: {
+        thinkingConfig: { thinkingBudget: 0 },
+        maxOutputTokens: 4096,
+        ...(cacheName
+          ? { cachedContent: cacheName }
+          : {
+              systemInstruction: buildSystemInstruction(functionCallElicitationEnabled),
+              ...(functionCallElicitationEnabled ? { tools: [ELICITATION_TOOL] } : {}),
+            }),
+      },
+    });
 
     const stream = new ReadableStream({
       async start(controller) {
         const encoder = new TextEncoder();
+        // Accumulate assistant text across chunks so we can persist the full
+        // turn to `messages` after the stream closes.
+        let assistantAccumulated = "";
+
+        // The bounce case: when the user closes the tab mid-stream the client
+        // disconnects. Stop consuming the Gemini stream (saves tokens) and never
+        // enqueue into a dead controller (which throws "Controller is already closed").
+        let clientGone = false;
+        const onAbort = () => { clientGone = true; };
+        req.signal.addEventListener("abort", onAbort);
+        const safeEnqueue = (payload: string) => {
+          if (clientGone) return;
+          try {
+            controller.enqueue(encoder.encode(payload));
+          } catch {
+            clientGone = true; // controller closed underneath us
+          }
+        };
+
         try {
-          for await (const chunk of result.stream) {
+          for await (const chunk of result) {
+            if (clientGone) break;
             if (functionCallElicitationEnabled) {
               // Detect function calls emitted by the model in this chunk.
-              const fcs = chunk.functionCalls();
+              const fcs = chunk.functionCalls;
               if (fcs && fcs.length > 0) {
                 for (const fc of fcs) {
                   if (fc.name !== "ask_elicitation_question") {
                     console.warn(`[elicitation] Unexpected function call: ${fc.name} — ignoring`);
                     continue;
                   }
-                  const payload = validateElicitationPayload(fc.args);
+                  const payload = validateElicitationPayload(fc.args ?? {});
                   if (!payload) {
                     console.error("[elicitation] Invalid payload, skipping:", JSON.stringify(fc.args));
                     continue;
                   }
-                  controller.enqueue(encoder.encode(
+                  logMessage({
+                    conversationId: effectiveConversationId,
+                    deviceId: effectiveDeviceId,
+                    role: "elicitation",
+                    content: payload.question,
+                    metadata: { payload },
+                  });
+                  safeEnqueue(
                     `data: ${JSON.stringify({ event: "elicitation_question", payload, conversation_id: conversationId || "gemini" })}\n\n`
-                  ));
+                  );
                 }
               }
               // Emit text only when there is actual content (function-call chunks have empty text).
-              const text = chunk.text();
+              const text = chunk.text;
               if (text) {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ event: "message", answer: text, conversation_id: conversationId || "gemini" })}\n\n`));
+                assistantAccumulated += text;
+                safeEnqueue(`data: ${JSON.stringify({ event: "message", answer: text, conversation_id: conversationId || "gemini" })}\n\n`);
               }
             } else {
-              // Flag off: identical to pre-Chunk-B behaviour.
-              const text = chunk.text();
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ event: "message", answer: text, conversation_id: conversationId || "gemini" })}\n\n`));
+              // Flag off: prose-only behaviour.
+              const text = chunk.text ?? "";
+              if (text) {
+                assistantAccumulated += text;
+                safeEnqueue(`data: ${JSON.stringify({ event: "message", answer: text, conversation_id: conversationId || "gemini" })}\n\n`);
+              }
             }
           }
         } catch (e: any) {
           console.error("Gemini stream error:", e);
           const errorMsg = e.message || "Đã có lỗi xảy ra trong quá trình xử lý.";
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ event: "error", message: "[Lỗi hệ thống]: " + errorMsg })}\n\n`));
+          safeEnqueue(`data: ${JSON.stringify({ event: "error", message: "[Lỗi hệ thống]: " + errorMsg })}\n\n`);
         } finally {
-          controller.close();
+          req.signal.removeEventListener("abort", onAbort);
+          // Persist assistant output + any embedded <product_card> JSON blocks.
+          // Matches the regex that ChatArea.parseAssistantResponse uses client-side
+          // (ChatArea.tsx:158) so the server log and the rendered UI stay aligned.
+          try {
+            const productRegex = /<product_card>([\s\S]*?)<\/product_card>/g;
+            const cards: unknown[] = [];
+            let m: RegExpExecArray | null;
+            while ((m = productRegex.exec(assistantAccumulated)) !== null) {
+              try {
+                cards.push(JSON.parse(m[1]));
+              } catch {
+                // Ignore malformed/partial JSON blocks — the UI does the same.
+              }
+            }
+            const cleanAssistant = assistantAccumulated
+              .replace(productRegex, "")
+              // Drop any unclosed trailing tag if the stream truncated mid-card.
+              .replace(/<product_card>[\s\S]*$/, "")
+              // Strip a leaked elicitation function-call (see ChatArea.parseAssistantResponse).
+              .replace(/\n*\s*(call:)?\s*ask_elicitation_question\s*[{(][\s\S]*$/, "")
+              .trim();
+            if (cleanAssistant.length > 0) {
+              logMessage({
+                conversationId: effectiveConversationId,
+                deviceId: effectiveDeviceId,
+                role: "assistant",
+                content: cleanAssistant,
+                metadata: null,
+              });
+            }
+            for (const card of cards) {
+              logMessage({
+                conversationId: effectiveConversationId,
+                deviceId: effectiveDeviceId,
+                role: "product_card",
+                content: null,
+                metadata: { card },
+              });
+            }
+          } catch (logErr) {
+            console.error("[log_message] post-stream log failed:", logErr);
+          }
+          try { controller.close(); } catch { /* already closed by client disconnect */ }
         }
       }
     });

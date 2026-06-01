@@ -41,3 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
+
+# local-only docs (never commit to GitHub)
+CLAUDE.md
+docs/memory/

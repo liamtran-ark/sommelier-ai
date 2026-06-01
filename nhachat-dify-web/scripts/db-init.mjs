@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// One-shot: applies scripts/migrations/001_init.sql to the Neon DB pointed at
-// by DATABASE_URL (or DATABASE_URL_UNPOOLED). Idempotent — safe to re-run.
+// Applies all scripts/migrations/*.sql files in sorted order to the Neon DB
+// pointed at by DATABASE_URL (or DATABASE_URL_UNPOOLED). Idempotent — safe to
+// re-run; migrations use IF NOT EXISTS.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
@@ -14,13 +15,21 @@ if (!url) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sqlText = readFileSync(resolve(here, "migrations/001_init.sql"), "utf8");
+const migrationsDir = resolve(here, "migrations");
+const files = readdirSync(migrationsDir)
+  .filter(f => f.endsWith(".sql"))
+  .sort();
 
 const sql = neon(url);
-// The HTTP driver executes one statement per call; split on `;` at end-of-line.
-const statements = sqlText.split(/;\s*$/m).map(s => s.trim()).filter(Boolean);
-for (const stmt of statements) {
-  await sql.query(stmt);
-  console.log("✓ applied:", stmt.split("\n")[0].slice(0, 80));
+
+for (const file of files) {
+  console.log(`→ ${file}`);
+  const sqlText = readFileSync(resolve(migrationsDir, file), "utf8");
+  // The HTTP driver executes one statement per call; split on `;` at end-of-line.
+  const statements = sqlText.split(/;\s*$/m).map(s => s.trim()).filter(Boolean);
+  for (const stmt of statements) {
+    await sql.query(stmt);
+    console.log("  ✓", stmt.split("\n")[0].slice(0, 80));
+  }
 }
 console.log("Schema applied.");

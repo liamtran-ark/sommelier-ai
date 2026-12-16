@@ -1,0 +1,457 @@
+/*
+ * Landing page "Một ly vang": three screens of words over one canvas.
+ * scene/index.ts switches states with data attributes:
+ *   film:  data-ready (canvas), data-said (second headline line), data-middle (header Zalo link), data-plain (no 3D)
+ *   act:   data-on (visible), data-live (links can be clicked)
+ * Phone rules below use the same condition as `tall` in scene/stage.ts.
+ */
+
+/* page-wide rules apply only while the landing page is on screen */
+html:has(.film:not([data-plain])) {
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+}
+html:has(.film:not([data-plain]))::-webkit-scrollbar {
+  display: none;
+}
+body:has(.film) {
+  background: #2a1009;
+}
+
+.film {
+  --deep: #4a1211;
+  --cream: #fbefe2;
+  --soft: #f7e3cf;
+  --gold: linear-gradient(100deg, #e5d28c, #c8a55d 45%, #bb9149);
+  --title: var(--font-cormorant), Georgia, serif;
+  --side: clamp(20px, 4.4vw, 72px);
+  position: fixed;
+  inset: 0;
+  height: 100svh;
+  overflow: hidden;
+  color: var(--cream);
+  font: 400 16px/1.6 var(--font-bricolage), system-ui, sans-serif;
+}
+.film :focus-visible {
+  outline: 2px solid #c8a55d;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1.1s;
+}
+.film[data-ready] .canvas {
+  opacity: 1;
+}
+
+/* the page scrolls over three empty screens; the film itself stays put */
+.screen {
+  height: 100svh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px var(--side);
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font: 700 21px/1 var(--title);
+  letter-spacing: 0.09em;
+}
+.logo img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.headerZalo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: var(--deep);
+  box-shadow: 0 6px 26px #2a0c07b3;
+  font-weight: 600;
+  font-size: 15px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s;
+}
+.film[data-middle] .headerZalo {
+  opacity: 1;
+  visibility: visible;
+}
+
+.act {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0 var(--side);
+  pointer-events: none;
+  visibility: hidden;
+}
+.act[data-on] {
+  visibility: visible;
+}
+.act[data-live] a {
+  pointer-events: auto;
+}
+.title {
+  font: 600 clamp(54px, 7.6vw, 124px) / 0.98 var(--title);
+  letter-spacing: -0.012em;
+}
+/* room for Vietnamese marks above the first line */
+.title span {
+  display: block;
+  padding-top: 0.1em;
+  margin-top: -0.1em;
+}
+.text {
+  max-width: 26em;
+  margin: 24px 0 30px;
+  font-size: 18px;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 0 30px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: var(--deep);
+  box-shadow: 0 18px 40px -18px #1b0603;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: transform 0.25s;
+}
+.button:hover {
+  transform: translateY(-2px);
+}
+.button:active {
+  transform: none;
+}
+.button svg,
+.headerZalo svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+/* 1: the question */
+.opening .title {
+  font-size: clamp(72px, min(10.4vw, 20vh), 168px);
+  line-height: 1.06;
+}
+.opening .text {
+  margin-top: 40px;
+}
+/* fades in with the pour, or after 4 s when the scene is still loading */
+.opening .title .second {
+  opacity: 0;
+  transform: translateY(0.25em);
+  transition:
+    opacity 0.9s,
+    transform 1.1s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: rise 0.9s 4s forwards;
+}
+.film[data-said] .second {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+@keyframes rise {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.next {
+  position: absolute;
+  left: var(--side);
+  bottom: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.next svg {
+  width: 14px;
+  height: 20px;
+  animation: nudge 2.2s ease-in-out infinite;
+}
+@keyframes nudge {
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+/* 2: look, swirl, smell */
+.tasting li {
+  opacity: 0;
+}
+.tasting b {
+  display: block;
+  font: 600 clamp(58px, 8.4vw, 136px) / 1 var(--title);
+  letter-spacing: -0.015em;
+}
+.tasting i {
+  display: block;
+  margin: 10px 0 20px 0.12em;
+  font: 500 italic clamp(20px, 1.8vw, 26px) / 1.3 var(--title);
+  color: #f1d9a6;
+}
+
+/* 3: the bottle, the dish, the button */
+.closing .title {
+  font-size: clamp(50px, 6.6vw, 108px);
+}
+.closing .title span:last-child {
+  color: #e8d39a;
+}
+.closing .text {
+  max-width: min(26em, 40vw);
+}
+.legal {
+  position: absolute;
+  left: var(--side);
+  right: var(--side);
+  bottom: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #ecd2b8;
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 4/5) {
+  .header {
+    padding: 12px 20px;
+  }
+  .act {
+    align-items: center;
+    padding: 84px 20px 50px;
+    text-align: center;
+  }
+  .text {
+    margin: 14px auto 18px;
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+  .button {
+    width: 100%;
+    max-width: 440px;
+    padding: 0 18px;
+  }
+
+  .opening {
+    justify-content: space-between;
+  }
+  .opening .title {
+    /* the lines need this gap or the "y" touches the mark on "ì"; the margin keeps the last line off the glass */
+    margin-top: -0.15em;
+    font-size: clamp(56px, 16.4vw, 80px);
+    line-height: 1.12;
+  }
+  .opening .text {
+    margin: 0 auto 14px;
+  }
+  .lead {
+    width: 100%;
+  }
+  .next {
+    left: 50%;
+    bottom: 6px;
+    transform: translateX(-50%);
+    font-size: 14px;
+  }
+
+  .tasting {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .tasting li {
+    display: grid;
+    grid-template-columns: clamp(62px, 17.4vw, 120px) auto;
+    column-gap: 10px;
+    align-items: baseline;
+    margin-bottom: 2px;
+  }
+  .tasting b {
+    font-size: clamp(30px, 8.4vw, 58px);
+    line-height: 1.2;
+  }
+  .tasting i {
+    margin: 0;
+    font-size: clamp(18px, 4.7vw, 30px);
+    line-height: 1.15;
+  }
+
+  .closing {
+    justify-content: flex-end;
+    padding-bottom: 12px;
+    background:
+      linear-gradient(#2a1009c4 0, #2a100900 15%), linear-gradient(to top, #2a1009f5 0, #2a1009e0 38%, #2a100900 66%);
+  }
+  .closing .title {
+    font-size: clamp(50px, 15.2vw, 76px);
+  }
+  .closing .text {
+    max-width: 26em;
+  }
+  .legal {
+    position: static;
+    margin-top: 14px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+}
+
+/* small phones, and phones with the browser bars showing */
+@media (max-width: 760px) and (max-height: 740px), (max-width: 760px) and (min-aspect-ratio: 3/5) {
+  .act {
+    padding-top: 70px;
+  }
+  .opening {
+    padding-top: 62px;
+    padding-bottom: 44px;
+  }
+  .opening .title {
+    font-size: 46px;
+    line-height: 1.1;
+  }
+  .opening .text {
+    margin-bottom: 10px;
+  }
+  .next {
+    bottom: 2px;
+  }
+  .closing .title {
+    font-size: 42px;
+  }
+}
+@media (max-width: 380px) {
+  .logo {
+    gap: 9px;
+    font-size: 19px;
+  }
+  .headerZalo {
+    padding: 0 11px;
+  }
+}
+
+/* phone on its side, very low windows */
+@media (max-height: 520px) and (min-width: 761px) {
+  .header {
+    padding-block: 8px;
+  }
+  .act {
+    padding-top: 56px;
+    padding-bottom: 12px;
+  }
+  .opening .title {
+    font-size: 60px;
+  }
+  .opening .title span {
+    display: inline-block;
+  }
+  .next {
+    bottom: 8px;
+  }
+  .text,
+  .opening .text {
+    margin: 8px 0 12px;
+    font-size: 15px;
+  }
+  .button {
+    min-height: 48px;
+  }
+  .tasting b {
+    font-size: 42px;
+  }
+  .tasting i {
+    margin: 2px 0 8px 0.1em;
+    font-size: 19px;
+  }
+  .closing {
+    padding-bottom: 30px;
+  }
+  .closing .title {
+    font-size: 38px;
+  }
+  .legal {
+    bottom: 6px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .next svg {
+    animation: none;
+  }
+  .button {
+    transition: none;
+  }
+}
+
+/* no 3D: the same words and buttons as a normal scrolling page */
+.film[data-plain] {
+  position: relative;
+  height: auto;
+  overflow: visible;
+}
+.film[data-plain] .canvas,
+.film[data-plain] .next,
+.film[data-plain] ~ .screen {
+  display: none;
+}
+.film[data-plain] .act {
+  position: relative;
+  padding-top: 104px;
+  padding-bottom: 40px;
+  visibility: visible;
+  opacity: 1 !important;
+  transform: none !important;
+}
+.film[data-plain] .act a {
+  pointer-events: auto;
+}
+.film[data-plain] :is(.second, li) {
+  opacity: 1 !important;
+  transform: none !important;
+}
+.film[data-plain] .opening {
+  gap: 22px;
+}
+.film[data-plain] .closing {
+  padding-bottom: 90px;
+  background: var(--deep);
+}

@@ -1,6 +1,6 @@
 import { Plus, Wine, Info, Key, MessageSquare, History } from "lucide-react";
 
-import { ChatSession } from "@/app/page";
+import { ChatSession } from "@/app/chat/page";
 
 interface SidebarProps {
   sessions?: ChatSession[];

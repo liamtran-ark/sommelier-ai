@@ -1,151 +1,99 @@
-"use client";
+import type { Metadata } from "next";
+import { Bricolage_Grotesque, Cormorant_Garamond } from "next/font/google";
+import Image from "next/image";
+import { WineFilm } from "@/components/landing/WineFilm";
+import { ZaloLink } from "@/components/landing/ZaloLink";
+import styles from "@/components/landing/landing.module.css";
 
-import { useState, useEffect } from "react";
-import Sidebar from "@/components/Sidebar";
-import ChatArea from "@/components/chat/ChatArea";
-import { Message } from "@/types/chat";
-import { getDeviceId } from "@/lib/device-id";
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin", "vietnamese"],
+  style: ["normal", "italic"],
+  variable: "--font-cormorant",
+});
 
-export interface ChatSession {
-  id: string;
-  title: string;
-  messages: Message[];
-  conversationId: string;
-}
+const bricolage = Bricolage_Grotesque({
+  subsets: ["latin", "vietnamese"],
+  variable: "--font-bricolage",
+});
 
-export default function Home() {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [userProfile, setUserProfile] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [deviceId, setDeviceId] = useState<string>("");
+export const metadata: Metadata = {
+  title: "Nhà Chát | Tư vấn chọn rượu vang qua Zalo",
+  description: "Nhắn món ăn, tầm giá, gu vang của bạn. Nhà Chát chọn chai hợp rồi báo giá qua Zalo.",
+};
 
-  // Load profile and sessions from localStorage
-  useEffect(() => {
-    setDeviceId(getDeviceId());
-
-    const savedProfile = localStorage.getItem("nhat-chat-user-profile");
-    if (savedProfile) {
-      setUserProfile(JSON.parse(savedProfile));
-    }
-
-    const savedSessions = localStorage.getItem("nha-chat-sessions");
-    if (savedSessions) {
-      try {
-        setSessions(JSON.parse(savedSessions));
-        // Optionally select the most recent session
-        const parsed = JSON.parse(savedSessions);
-        if (parsed.length > 0) {
-          setCurrentSessionId(parsed[0].id);
-        }
-      } catch (e) {
-        console.error("Could not parse sessions");
-      }
-    }
-    setIsLoaded(true);
-  }, []);
-
-  // Save sessions to localStorage whenever they change.
-  // Skipped while a response is streaming to avoid per-token JSON.stringify + setItem cost;
-  // the final state is committed when isLoading flips back to false.
-  useEffect(() => {
-    if (isLoaded && !isLoading) {
-      localStorage.setItem("nha-chat-sessions", JSON.stringify(sessions));
-    }
-  }, [sessions, isLoaded, isLoading]);
-
-  const currentSession = sessions.find(s => s.id === currentSessionId) || null;
-
-  const handleNewChat = () => {
-    if (isLoading) {
-      setShowConfirmModal(true);
-    } else {
-      setCurrentSessionId(null);
-    }
-  };
-
-  const confirmNewChat = () => {
-    setShowConfirmModal(false);
-    setIsLoading(false);
-    setCurrentSessionId(null);
-  };
-
-  const handleSwitchSession = (sessionId: string) => {
-    setCurrentSessionId(sessionId);
-  };
-
-  const handleUpdateSession = (sessionId: string, updates: Partial<ChatSession>) => {
-    setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, ...updates } : s));
-  };
-
-  const handleCreateSession = (firstMsg: string, messages: Message[], conversationId: string = "") => {
-    const newSession: ChatSession = {
-      id: Date.now().toString(),
-      title: firstMsg.length > 30 ? firstMsg.substring(0, 30) + "..." : firstMsg,
-      messages,
-      conversationId
-    };
-    setSessions(prev => [newSession, ...prev]);
-    setCurrentSessionId(newSession.id);
-    return newSession.id;
-  };
-
+/* scene/index.ts finds the three acts by [data-act], in this order */
+export default function LandingPage() {
   return (
-    <main className="flex h-screen w-full overflow-hidden bg-brand-cream">
-      {/* Sidebar */}
-      <div className="w-[260px] h-full flex-shrink-0 border-r border-[#e8dccb] bg-brand-cream-sidebar hidden md:block">
-        <Sidebar 
-          sessions={sessions}
-          currentSessionId={currentSessionId}
-          onNewChat={handleNewChat}
-          onSwitchSession={handleSwitchSession}
-        />
+    <main className={`${cormorant.variable} ${bricolage.variable}`}>
+      <div className={styles.film} data-film>
+        <WineFilm />
+
+        <header className={styles.header}>
+          <a className={styles.logo} href="#">
+            <Image src="/nha-chat-logo.png" alt="" width={44} height={44} loading="eager" />
+            NHÀ CHÁT
+          </a>
+          <ZaloLink className={styles.headerZalo}>Nhắn Zalo</ZaloLink>
+        </header>
+
+        <section className={`${styles.act} ${styles.opening}`} data-act data-on="" data-live="">
+          <h1 className={styles.title}>
+            <span>Tối nay</span> <span className={styles.second}>uống gì?</span>
+          </h1>
+          <div className={styles.lead}>
+            <p className={styles.text}>
+              Bạn nhắn món ăn, tầm giá, thích vang đậm hay dễ uống. Nhà Chát chọn chai hợp rồi báo giá qua Zalo.
+            </p>
+            <ZaloLink className={styles.button}>Nhận tư vấn ngay!</ZaloLink>
+          </div>
+          <a className={styles.next} href="#nem">
+            Nếm thử ly này
+            <svg
+              viewBox="0 0 14 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M7 1v17M1.5 12.5 7 18l5.5-5.5" />
+            </svg>
+          </a>
+        </section>
+
+        <section className={`${styles.act} ${styles.tasting}`} data-act>
+          <ul>
+            <li>
+              <b>Nhìn</b> <i>Đỏ ánh tím, màu của vang còn trẻ.</i>
+            </li>
+            <li>
+              <b>Xoay</b> <i>Lắc vài vòng cho mùi lên rõ.</i>
+            </li>
+            <li>
+              <b>Ngửi</b> <i>Nho đen, lý chua đỏ, gỗ sồi, gia vị.</i>
+            </li>
+          </ul>
+        </section>
+
+        <section className={`${styles.act} ${styles.closing}`} data-act>
+          <h2 className={styles.title}>
+            <span>Ly này hợp</span> <span>bò nướng.</span> <span>Còn bạn ăn gì?</span>
+          </h2>
+          <p className={styles.text}>
+            Trong ly là Château du Pavillon, vang đỏ Bordeaux, 330.000đ một chai. Nhắn món bạn ăn, Nhà Chát tìm chai hợp
+            với món đó.
+          </p>
+          <ZaloLink className={styles.button}>Nhận tư vấn ngay!</ZaloLink>
+          <p className={styles.legal}>
+            Giá chưa gồm 10% VAT. Dành cho người từ 18 tuổi. Đã uống rượu bia thì không lái xe. Hotline/Zalo 0988 895 348
+          </p>
+        </section>
       </div>
 
-      {/* Main Chat Area */}
-      <div className="flex-1 h-full flex flex-col relative overflow-hidden">
-        <ChatArea
-          currentSession={currentSession}
-          isLoading={isLoading}
-          setIsLoading={setIsLoading}
-          userProfile={userProfile}
-          setUserProfile={setUserProfile}
-          onCreateSession={handleCreateSession}
-          onUpdateSession={handleUpdateSession}
-          deviceId={deviceId}
-        />
-        
-        {/* Custom Confirmation Modal overlaying main area */}
-        {showConfirmModal && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#2a1b15]/40 backdrop-blur-sm animate-in fade-in duration-300">
-            <div className="bg-brand-cream w-[90%] max-w-sm rounded-[2rem] p-8 shadow-2xl border border-brand-gold/20 flex flex-col items-center text-center animate-in zoom-in-95 duration-500">
-              <div className="w-14 h-14 rounded-full bg-white border border-brand-border flex items-center justify-center mb-5 shadow-sm text-brand-red font-serif text-2xl font-black">
-                !
-              </div>
-              <h3 className="font-serif font-black text-[#2a1b15] text-xl mb-3">Tạo cuộc trò chuyện mới?</h3>
-              <p className="text-[13px] text-brand-text-muted font-medium leading-relaxed mb-8">
-                Sommelier vẫn đang chuẩn bị câu trả lời cho bạn. Bạn có chắc chắn muốn bỏ dở và bắt đầu một cuộc trò chuyện mới không?
-              </p>
-              <div className="flex w-full gap-3">
-                <button 
-                  onClick={() => setShowConfirmModal(false)}
-                  className="flex-1 py-3.5 px-4 bg-white border border-brand-border rounded-xl text-[13px] font-bold text-brand-text hover:bg-[#f9f5f0] transition-colors"
-                >
-                  Tiếp tục chờ
-                </button>
-                <button 
-                  onClick={confirmNewChat}
-                  className="flex-1 py-3.5 px-4 wine-gradient text-white rounded-xl text-[13px] font-bold shadow-md hover:shadow-lg hover:shadow-brand-red/20 transition-all active:scale-95"
-                >
-                  Xác nhận rời
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <div className={styles.screen} />
+      <div className={styles.screen} id="nem" />
+      <div className={styles.screen} />
     </main>
   );
 }

@@ -30,10 +30,11 @@ The whole product is one Next.js app plus one Gemini API call per turn. There is
 
 | Feature | Where it lives | Notes |
 |---|---|---|
+| Landing page | `app/page.tsx` + `components/landing/` | `/`. Scroll scene in three.js; every button opens the Zalo OA (`ZaloLink.tsx`). Without WebGL2 it falls back to a plain page. The AI chat lives at `/chat` and nothing links to it for now. |
 | Streaming chat | `ChatArea.tsx` + `api/chat/route.ts` | Server-Sent Events, token by token. Stop button aborts mid-stream. |
 | Product cards | `WineCard.tsx` | The model emits `<product_card>{...json...}</product_card>` inline; the client strips the tags and renders cards below the bubble. |
 | Elicitation cards | `ElicitationCard.tsx` | Tappable multiple-choice question cards, driven by a Gemini **function call**. Behind a feature flag. |
-| Multi-session history | `page.tsx` + `Sidebar.tsx` | Sessions persist in `localStorage`. No accounts, no server-side session store. |
+| Multi-session history | `chat/page.tsx` + `Sidebar.tsx` | Sessions persist in `localStorage`. No accounts, no server-side session store. |
 | Taste profile wizard | `ProfileWizard.tsx` | 3 questions (intensity / sweetness / occasion). Answers get sent as `inputs` on every subsequent request. |
 | Food pairing wizard | `PairingWizard.tsx` | Builds a "what wine goes with X" message from a category + cooking method. |
 | Suggested shortcuts | `ChatArea.tsx` (`HARDCODED_QUESTIONS`) | Five canned opener questions on the empty state. |
@@ -54,6 +55,7 @@ The entire customer-facing UI is in Vietnamese, but the bot mirrors whatever lan
 | UI | React + TypeScript | `19.2.4` / `5.x` |
 | Styling | Tailwind CSS | `4.x` (via `@tailwindcss/postcss`) |
 | Animation | framer-motion | `12.x` |
+| 3D (landing page only) | three | `0.180.0` |
 | Icons | lucide-react | `0.577.x` |
 | Markdown | react-markdown | `10.x` |
 | LLM | Google Gemini `gemini-2.5-flash` via `@google/genai` | `2.7.x` |
@@ -78,7 +80,8 @@ sommelier-ai/                    # git repo root — you deploy from HERE
 ├── nhachat-dify-web/            # the Next.js app — you run npm commands HERE
 │   ├── src/
 │   │   ├── app/
-│   │   │   ├── page.tsx                     # session state, localStorage, device-id bootstrap
+│   │   │   ├── page.tsx                     # landing page (/)
+│   │   │   ├── chat/page.tsx                # AI chat (/chat): session state, localStorage, device-id bootstrap
 │   │   │   ├── layout.tsx                   # fonts (Inter + Playfair), MS Clarity script
 │   │   │   ├── globals.css                  # brand design tokens + .markdown-content styles
 │   │   │   ├── api/chat/route.ts            # ★ THE BRAIN: system prompt, catalog, Gemini call, SSE, logging
@@ -86,6 +89,7 @@ sommelier-ai/                    # git repo root — you deploy from HERE
 │   │   │   ├── admin/                       # admin UI (list page + transcript page)
 │   │   │   └── dev/elicitation-preview/     # dev-only sandbox for the ElicitationCard
 │   │   ├── components/
+│   │   │   ├── landing/                     # landing page: styles, Zalo button, three.js scene (scene/)
 │   │   │   ├── Sidebar.tsx                  # session list, new-chat, health disclaimer
 │   │   │   ├── chat/ChatArea.tsx            # ★ THE UI CORE: SSE parsing, streaming, elicitation wiring
 │   │   │   ├── chat/WineCard.tsx            # product card
@@ -177,7 +181,7 @@ This applies every file in `scripts/migrations/` in sorted order. It's idempoten
 npm run dev -- -p 4000
 ```
 
-Open http://localhost:4000. The admin viewer is at http://localhost:4000/admin (it will prompt for the `ADMIN_TOKEN` you set).
+Open http://localhost:4000 for the landing page and http://localhost:4000/chat for the AI chat. The admin viewer is at http://localhost:4000/admin (it will prompt for the `ADMIN_TOKEN` you set).
 
 ---
 

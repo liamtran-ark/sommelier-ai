@@ -11,7 +11,7 @@ import { ProfileWizard } from "./ProfileWizard";
 import { PairingWizard } from "./PairingWizard";
 import { FeedbackCollector } from "./FeedbackCollector";
 import { Message, TextMessage, ElicitationMessage, ElicitationQuestion } from "@/types/chat";
-import { ChatSession } from "@/app/page";
+import { ChatSession } from "@/app/chat/page";
 
 const FOOTER_TEXT = "The Taste of Maturity";
 

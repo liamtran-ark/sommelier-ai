@@ -27,7 +27,7 @@ body:has(.film) {
   --side: clamp(20px, 4.4vw, 72px);
   position: fixed;
   inset: 0;
-  height: 100svh;
+  height: 100lvh; /* reaches under a phone's browser bars, so nothing changes size when they hide */
   overflow: hidden;
   color: var(--cream);
   font: 400 16px/1.6 var(--font-bricolage), system-ui, sans-serif;
@@ -55,6 +55,9 @@ body:has(.film) {
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
+.screen:last-child {
+  height: 100lvh;
+}
 
 .header {
   position: absolute;
@@ -72,6 +75,7 @@ body:has(.film) {
   min-height: 44px;
   font: 700 21px/1 var(--title);
   letter-spacing: 0.09em;
+  white-space: nowrap;
 }
 .logo img {
   width: 44px;
@@ -90,6 +94,7 @@ body:has(.film) {
   box-shadow: 0 6px 26px #2a0c07b3;
   font-weight: 600;
   font-size: 15px;
+  white-space: nowrap;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.4s;
@@ -101,7 +106,8 @@ body:has(.film) {
 
 .act {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
+  height: 100svh;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -151,11 +157,13 @@ body:has(.film) {
   white-space: nowrap;
   transition: transform 0.25s;
 }
-.button:hover {
-  transform: translateY(-2px);
+@media (hover: hover) {
+  .button:hover {
+    transform: translateY(-2px);
+  }
 }
 .button:active {
-  transform: none;
+  transform: scale(0.98);
 }
 .button svg,
 .headerZalo svg {
@@ -172,14 +180,14 @@ body:has(.film) {
 .opening .text {
   margin-top: 40px;
 }
-/* fades in with the pour, or after 4 s when the scene is still loading */
+/* fades in with the pour, or after 2 s when the scene is still loading */
 .opening .title .second {
   opacity: 0;
   transform: translateY(0.25em);
   transition:
     opacity 0.9s,
     transform 1.1s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: rise 0.9s 4s forwards;
+  animation: rise 0.9s 2s forwards;
 }
 .film[data-said] .second {
   opacity: 1;
@@ -251,13 +259,13 @@ body:has(.film) {
   color: #ecd2b8;
 }
 
-@media (max-width: 760px), (max-aspect-ratio: 4/5) {
+@media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-aspect-ratio: 4/5) {
   .header {
     padding: 12px 20px;
   }
   .act {
     align-items: center;
-    padding: 84px 20px 50px;
+    padding: clamp(70px, 10.5svh, 84px) 20px 48px;
     text-align: center;
   }
   .text {
@@ -278,18 +286,18 @@ body:has(.film) {
   .opening .title {
     /* the lines need this gap or the "y" touches the mark on "ì"; the margin keeps the last line off the glass */
     margin-top: -0.15em;
-    font-size: clamp(56px, 16.4vw, 80px);
+    font-size: clamp(36px, min(16.4vw, 8.4svh), 80px);
     line-height: 1.12;
   }
   .opening .text {
-    margin: 0 auto 14px;
+    margin: 0 auto 12px;
   }
   .lead {
     width: 100%;
   }
   .next {
     left: 50%;
-    bottom: 6px;
+    bottom: 4px;
     transform: translateX(-50%);
     font-size: 14px;
   }
@@ -311,18 +319,20 @@ body:has(.film) {
   }
   .tasting i {
     margin: 0;
-    font-size: clamp(18px, 4.7vw, 30px);
+    font-size: clamp(16px, 5vw, 30px);
     line-height: 1.15;
   }
 
   .closing {
     justify-content: flex-end;
-    padding-bottom: 12px;
+    height: 100lvh;
+    padding-bottom: calc(100lvh - 100svh + 12px);
     background:
-      linear-gradient(#2a1009c4 0, #2a100900 15%), linear-gradient(to top, #2a1009f5 0, #2a1009e0 38%, #2a100900 66%);
+      linear-gradient(#2a1009c4 0, #2a100900 15%),
+      linear-gradient(to top, #2a1009f5 0, #2a1009e0 max(38%, 300px), #2a100900 max(66%, 500px));
   }
   .closing .title {
-    font-size: clamp(50px, 15.2vw, 76px);
+    font-size: clamp(34px, min(15.2vw, 7.4svh), 76px);
   }
   .closing .text {
     max-width: 26em;
@@ -335,33 +345,10 @@ body:has(.film) {
   }
 }
 
-/* small phones, and phones with the browser bars showing */
-@media (max-width: 760px) and (max-height: 740px), (max-width: 760px) and (min-aspect-ratio: 3/5) {
-  .act {
-    padding-top: 70px;
-  }
-  .opening {
-    padding-top: 62px;
-    padding-bottom: 44px;
-  }
-  .opening .title {
-    font-size: 46px;
-    line-height: 1.1;
-  }
-  .opening .text {
-    margin-bottom: 10px;
-  }
-  .next {
-    bottom: 2px;
-  }
-  .closing .title {
-    font-size: 42px;
-  }
-}
 @media (max-width: 380px) {
   .logo {
     gap: 9px;
-    font-size: 19px;
+    font-size: min(19px, 4.9vw);
   }
   .headerZalo {
     padding: 0 11px;
@@ -369,7 +356,7 @@ body:has(.film) {
 }
 
 /* phone on its side, very low windows */
-@media (max-height: 520px) and (min-width: 761px) {
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   .header {
     padding-block: 8px;
   }
@@ -378,7 +365,7 @@ body:has(.film) {
     padding-bottom: 12px;
   }
   .opening .title {
-    font-size: 60px;
+    font-size: min(60px, 7.2vw);
   }
   .opening .title span {
     display: inline-block;
@@ -402,14 +389,22 @@ body:has(.film) {
     font-size: 19px;
   }
   .closing {
-    padding-bottom: 30px;
+    padding-bottom: 42px;
   }
   .closing .title {
-    font-size: 38px;
+    font-size: min(38px, 5.4vw);
+  }
+  .closing .title span:not(:last-child) {
+    display: inline-block;
+  }
+  .closing .text {
+    max-width: 46vw;
+    line-height: 1.45;
   }
   .legal {
     bottom: 6px;
     font-size: 12px;
+    text-wrap: balance;
   }
 }
 
@@ -435,6 +430,7 @@ body:has(.film) {
 }
 .film[data-plain] .act {
   position: relative;
+  height: auto;
   padding-top: 104px;
   padding-bottom: 40px;
   visibility: visible;

@@ -1,25 +1,43 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { WineFilm } from "@/components/landing/WineFilm";
 import { ZaloLink } from "@/components/landing/ZaloLink";
 import styles from "@/components/landing/landing.module.css";
 
+/* latin-ext holds đ, ơ and ư */
 const cormorant = Cormorant_Garamond({
-  subsets: ["latin", "vietnamese"],
+  subsets: ["latin", "latin-ext", "vietnamese"],
   style: ["normal", "italic"],
   variable: "--font-cormorant",
 });
 
 const bricolage = Bricolage_Grotesque({
-  subsets: ["latin", "vietnamese"],
+  subsets: ["latin", "latin-ext", "vietnamese"],
   variable: "--font-bricolage",
 });
 
 export const metadata: Metadata = {
+  /* share previews need full addresses; a preview site sets SITE_URL at build time */
+  metadataBase: new URL(process.env.SITE_URL ?? "https://thechathouse.vn"),
   title: "Nhà Chát | Tư vấn chọn rượu vang qua Zalo",
   description: "Nhắn món ăn, tầm giá, gu vang của bạn. Nhà Chát chọn chai hợp rồi báo giá qua Zalo.",
+  openGraph: {
+    type: "website",
+    locale: "vi_VN",
+    siteName: "Nhà Chát",
+    url: "/",
+    images: {
+      url: "/ly-vang/share.jpg",
+      width: 1200,
+      height: 630,
+      alt: "Ly vang đỏ và chai Château du Pavillon trên bàn gỗ. Tối nay uống gì?",
+    },
+  },
 };
+
+/* the phone's address bar takes the colour of the page */
+export const viewport: Viewport = { themeColor: "#2a1009" };
 
 /* scene/index.ts finds the three acts by [data-act], in this order */
 export default function LandingPage() {

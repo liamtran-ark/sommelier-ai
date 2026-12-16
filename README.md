@@ -195,6 +195,7 @@ Open http://localhost:4000 for the landing page and http://localhost:4000/chat f
 | `DATABASE_URL_UNPOOLED` | No | Neon direct connection. Only used by `scripts/db-init.mjs`. |
 | `ENABLE_FUNCTION_CALL_ELICITATION` | No | `"true"` enables elicitation cards. Anything else = prose-only mode. Default off. |
 | `ADMIN_TOKEN` | For `/admin` | Bearer token for the admin UI + API. `/admin` 500s without it. |
+| `SITE_URL` | No | Address used in the link previews on Zalo and Facebook. Read at build time. Default `https://thechathouse.vn`; set it on a preview site. |
 
 Without `DIFY_API_KEY` the chat endpoint returns a 500 with a polite Vietnamese maintenance message.
 

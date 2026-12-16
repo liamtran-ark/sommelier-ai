@@ -17,12 +17,9 @@ export async function loadTexture(name: string, color = false) {
   return texture;
 }
 
-/** Scroll position 0..1 that follows the finger, but never plays faster than `max` per second. */
-export function createScroller(max: number, still: boolean) {
-  const target = () => {
-    const page = document.documentElement;
-    return clamp(window.scrollY / Math.max(1, page.scrollHeight - window.innerHeight));
-  };
+/** Scroll position, 0 at the top to 1 at `end`. It follows the finger, but never plays faster than `max` per second. */
+export function createScroller(end: HTMLElement, max: number, still: boolean) {
+  const target = () => clamp(window.scrollY / Math.max(1, end.offsetTop));
   let p = target();
   let v = 0;
   return (dt: number) => {

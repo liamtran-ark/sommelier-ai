@@ -3,14 +3,17 @@ import { Inter, Playfair_Display } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 
+/* only /chat and /admin use these two; without preload the landing page does not download them */
 const inter = Inter({
   subsets: ["latin", "vietnamese"],
   variable: "--font-inter",
+  preload: false,
 });
 
 const playfair = Playfair_Display({
   subsets: ["latin", "vietnamese"],
   variable: "--font-playfair",
+  preload: false,
 });
 
 export const metadata: Metadata = {

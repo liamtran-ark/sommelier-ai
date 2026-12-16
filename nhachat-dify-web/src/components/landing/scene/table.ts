@@ -10,7 +10,7 @@ float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+7.1;a
 /** Table top in cm, seen from +z. */
 const WIDTH = 210,
   BACK = -46,
-  FRONT = 80,
+  FRONT = 172,
   REPEAT = 46,
   SPOTS = 2;
 const TINT = [0.95, 0.78, 0.62] as const,

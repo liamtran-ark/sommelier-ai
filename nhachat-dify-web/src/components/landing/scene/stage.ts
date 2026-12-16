@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, loadTexture } from "./util";
+import { loadTexture } from "./util";
 
 const FS = `varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}`;
 const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
@@ -250,26 +250,25 @@ export async function createStage(canvas: HTMLCanvasElement) {
     W: 1,
     H: 1,
     tall: false,
-    short: 0,
     focus: 70,
-    q: 1,
+    q: 1 /* share of the full resolution that is drawn; the canvas itself keeps its size */,
     n: 0,
-    ms: 0 /* resolution scale, frames since it changed, average frame time */,
-    size(force = false) {
+    ms: 16,
+    was: Infinity /* frames since q changed, average frame time, the average before q changed */,
+    /* call before drawing: changing the size of a canvas clears it */
+    size() {
       const w = innerWidth,
-        h = canvas.clientHeight || innerHeight;
-      if (w === st.w && h === st.h && !force) return;
+        h = canvas.clientHeight || innerHeight,
+        d = Math.min(devicePixelRatio, low ? 1.6 : 1.5),
+        W = Math.round(w * d * st.q),
+        H = Math.round(h * d * st.q);
+      if (w === st.w && h === st.h && W === st.W) return;
       st.w = w;
       st.h = h;
-      st.tall = w <= 760 || w / h <= 0.8;
-      st.short = st.tall ? clamp((2 - h / w) / 0.3) : 0; /* phone with browser bars showing */
-      const d = Math.min(devicePixelRatio, low ? 1.6 : 1.5) * st.q,
-        W = Math.round(w * d),
-        H = Math.round(h * d);
+      st.tall = w / h <= (w <= 760 ? 1 : 0.8);
       r.setPixelRatio(1);
-      r.setSize(W, H, false);
-      [A, B, C, H1, H2].forEach((t) => t.setSize(W, H));
-      fr = 0;
+      r.setSize(Math.round(w * d), Math.round(h * d), false);
+      [A, B, C].forEach((t) => t.setSize(W, H));
       const k = 8;
       [D1, D2].forEach((t) => t.setSize(Math.ceil(W / k), Math.ceil(H / k)));
       M.setSize(Math.ceil(W / (low ? 3 : 2.5)), Math.ceil(H / (low ? 3 : 2.5)));
@@ -335,6 +334,7 @@ export async function createStage(canvas: HTMLCanvasElement) {
       pVP.copy(G.uVP.value);
       X.h.value = h1.texture;
       taa.uniforms.k.value = fr++ ? 0.1 : 1;
+      h2.setSize(st.W, st.H); /* h1 keeps the last frame, so a new size does not show as noise */
       pass(r, taa, h2);
       [h1, h2] = [h2, h1];
       fin.uniforms.t.value = h1.texture;
@@ -347,14 +347,16 @@ export async function createStage(canvas: HTMLCanvasElement) {
       blur.uniforms.d.value.set(0, 1.25 / D1.height);
       pass(r, blur, D2);
       pass(r, fin, null);
-      /* slow machine: lower the resolution instead of dropping frames */
-      if (dt > 0 && !document.hidden && t > 2) {
-        st.ms = st.ms ? st.ms * 0.95 + dt * 50 : 16;
-        if (++st.n > 50 && st.ms > 25 && st.q > 0.5) {
-          st.q *= 0.8;
+      /* slow machine: draw fewer pixels from the next frame on. If that does not help at 30 fps (phones saving battery), go back */
+      if (dt > 0 && !document.hidden && t > 1) {
+        st.ms += (dt * 1000 - st.ms) * 0.05;
+        if (++st.n === 50 && st.ms > st.was * 0.9 && st.ms < 36) {
+          st.q /= 0.7;
+          st.n = -Infinity;
+        } else if (st.n > 50 && st.ms > 25 && st.q > 0.5) {
+          st.was = st.ms;
+          st.q *= 0.7;
           st.n = 0;
-          st.ms = 16;
-          st.size(true);
         }
       }
     },

@@ -135,7 +135,7 @@ This assumes you're standing up your own instance with your own accounts — no 
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/markus-404/sommelier-ai.git
+git clone https://github.com/liamtran-ark/sommelier-ai.git
 cd sommelier-ai/nhachat-dify-web
 npm install
 ```

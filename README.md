@@ -22,7 +22,7 @@ The whole product is one Next.js app plus one Gemini API call per turn. There is
 - [Admin transcript viewer](#admin-transcript-viewer)
 - [Deployment](#deployment)
 - [Local testing](#local-testing)
-- [Historical artifacts in the repo root](#historical-artifacts-in-the-repo-root)
+- [Historical artifacts in `archive/`](#historical-artifacts-in-archive)
 
 ---
 
@@ -115,7 +115,7 @@ sommelier-ai/                    # git repo root — you deploy from HERE
 │   ├── docs/ANALYTICS.md                    # SQL cheatsheet for the logged data
 │   ├── vercel.json                          # pins the function to sin1 (Singapore)
 │   └── .env.example                         # env var template
-└── (assorted historical artifacts — see the last section)
+└── archive/                     # pre-build artifacts, not part of the app — see the last section
 ```
 
 Two files carry almost all the complexity: **`api/chat/route.ts`** (684 lines, ~60% of which is the Vietnamese system prompt) and **`chat/ChatArea.tsx`** (637 lines). Read those two and you understand the product.
@@ -486,13 +486,14 @@ A sensible manual smoke test after any prompt change, exercising all three signa
 
 ---
 
-## Historical artifacts in the repo root
+## Historical artifacts in `archive/`
 
 These sit next to the app and are **not part of the build**. They're kept for reference:
 
-- **`Kich_ban_AI_Sommelier_V1.xlsx` / `V2.xlsx`** — the original conversation-design scripts ("kịch bản" = scenario). Business-analyst spreadsheets mapping customer intents to model answers and the rules behind them. These are the source material the system prompt was written from, and still the best artifact for understanding *why* the bot behaves as it does. `create_excel.py` / `create_excel_v2.py` are the throwaway scripts that generated them.
-- **`test_gemini_key.py`, `test_openai_key.py`, `check_models.py`, `list_gemini_models.py`** — one-off scripts from the original provider bake-off (OpenAI vs. Gemini). Gemini won.
-- **`html_dump.html`** (1.2 MB) — a raw scrape of the nha-chat.com storefront, used to build the 24-wine catalog by hand.
+- **`archive/conversation-design/Kich_ban_AI_Sommelier_V1.xlsx` / `V2.xlsx`** — the original conversation-design scripts ("kịch bản" = scenario). Business-analyst spreadsheets mapping customer intents to model answers and the rules behind them. These are the source material the system prompt was written from, and still the best artifact for understanding *why* the bot behaves as it does. `create_excel.py` / `create_excel_v2.py` in the same folder are the throwaway scripts that generated them.
+- **`archive/provider-bakeoff/`** — `test_gemini_key.py`, `test_openai_key.py`, `check_models.py`, `list_gemini_models.py`: one-off scripts from the original provider bake-off (OpenAI vs. Gemini). Gemini won.
+
+The raw storefront scrape the 24-wine catalog was built from (`html_dump.html`, 1.2 MB) was removed; it is in git history if ever needed.
 
 None of it is imported by the app; deleting it would break nothing.
 
